@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.0
+
+- **Finished movie instead of separate files:** after the conversion, `mkvmerge` saves `movie.eac3.mkv`
+  next to the original, with E-AC3 as the default audio track, the original DTS-HD MA as the second one
+  and all subtitles. The track delay is applied automatically. The original file is not modified.
+- The intermediate `.dts` / `.eac3` files and the `eac3_out` folder are deleted after a successful remux
+  (kept if the remux fails). New options: `-KeepIntermediate` keeps them, `-NoRemux` restores the old behavior.
+- MKVToolNix exit code 1 (warnings only) no longer counts as a failed extraction.
+
+**Installation:** download `dts-to-eac3-v1.2.0.zip`, unblock it before extracting
+(right-click → Properties → Unblock), extract it and drag a movie onto `convert.cmd`.
+
 ## v1.1.0
 
 - Console messages in **English** and **Polish**. Choose with `-Language en|pl`

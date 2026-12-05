@@ -5,11 +5,12 @@
 Konwertuje ścieżkę audio **DTS / DTS-HD Master Audio** z filmu do **E-AC3 (Dolby Digital Plus)**.
 
 Wiele telewizorów nie dekoduje DTS, więc film odtwarzany z pendrive'a, dysku albo przez DLNA
-nie ma dźwięku. E-AC3 obsługuje praktycznie każdy współczesny telewizor. Skrypt przygotowuje
-nową ścieżkę E-AC3, którą potem dodajesz do filmu (remux), bez ponownego kodowania obrazu.
+nie ma dźwięku. E-AC3 obsługuje praktycznie każdy współczesny telewizor. Skrypt konwertuje dźwięk
+do E-AC3 i zapisuje kopię filmu z dodaną nową ścieżką, bez ponownego kodowania obrazu. Oryginalny plik zostaje bez zmian.
 
+- Tworzy gotowy do odtwarzania film: E-AC3 jako domyślna ścieżka audio, oryginalny DTS-HD MA
+  zachowany jako druga, wszystkie napisy na miejscu.
 - Dekoduje pełny DTS-HD MA (razem z warstwą bezstratną), a nie tylko rdzeń DTS.
-- Zachowuje oryginalną ścieżkę bez zmian, więc nic nie tracisz.
 - Obsługa przeciągnij-i-upuść, także kilku filmów naraz.
 - Sam instaluje brakujące narzędzia (ffmpeg, MKVToolNix) przez `winget`.
 - Działa na czystym Windowsie: nie wymaga PowerShell 7 ani zmiany polityki wykonywania skryptów.
@@ -20,7 +21,9 @@ nową ścieżkę E-AC3, którą potem dodajesz do filmu (remux), bez ponownego k
 1. **Analiza:** `ffprobe` odczytuje ścieżki audio i wybiera pierwszą ścieżkę DTS.
 2. **Wyciągnięcie:** `mkvextract` (dla MKV) albo `ffmpeg` (dla innych kontenerów) zapisuje ścieżkę bez zmian do `.dts`.
 3. **Konwersja:** `ffmpeg` dekoduje DTS-HD MA i koduje go do E-AC3 5.1, 48 kHz.
-4. **Weryfikacja:** skrypt porównuje czas trwania wyniku ze źródłem.
+4. **Remux:** `mkvmerge` tworzy `film.eac3.mkv`, w którym nowa ścieżka stoi tuż przed oryginalną.
+   Ewentualne przesunięcie ścieżki jest uwzględniane automatycznie.
+5. **Sprawdzenie i sprzątanie:** skrypt sprawdza ścieżki i czas trwania nowego filmu, a potem usuwa pliki pośrednie.
 
 ## Wymagania
 
@@ -40,21 +43,27 @@ nową ścieżkę E-AC3, którą potem dodajesz do filmu (remux), bez ponownego k
 3. **Przeciągnij plik z filmem na `convert.cmd`** (można kilka naraz).
    Możesz też uruchomić go dwuklikiem i wkleić ścieżkę do filmu.
 
-Przykład: dla filmu trwającego 2 h 53 min wyciągnięcie i konwersja zajęły około 2,5 minuty.
+Przykład: dla filmu trwającego 2 h 53 min (82 GB) cały proces zajął około 5 minut.
 
 ### Wynik
 
-Pliki trafiają do folderu `eac3_out\` obok filmu:
+Obok oryginalnego filmu (`film.mkv`) pojawia się nowy plik **`film.eac3.mkv`**, w którym są:
 
-| Plik | Zawartość |
-|---|---|
-| `film.<index>.<język>.dts` | oryginalna ścieżka, bez zmian |
-| `film.<index>.<język>.eac3` | nowa ścieżka E-AC3 5.1, 48 kHz (domyślnie 1024 kb/s) |
+| # | Ścieżka | Domyślna |
+|---|---|---|
+| | obraz | bez zmian |
+| 1 | **E-AC3 5.1**, 48 kHz, 1024 kb/s (ten sam język co oryginalna ścieżka) | tak |
+| 2 | oryginalny DTS-HD MA | nie |
+| | pozostałe ścieżki audio i wszystkie napisy | bez zmian, w oryginalnej kolejności |
 
-`<index>` to numer ścieżki w filmie, a `<język>` to jej kod języka (np. `eng`, `pol`; `und` gdy nieokreślony).
+Oryginalny plik zostaje bez zmian. Gdy sprawdzisz nowy film na telewizorze, możesz go usunąć.
 
-Jeśli skrypt wypisze ostrzeżenie o **przesunięciu ścieżki** (w ms), zapamiętaj tę wartość,
-bo będzie potrzebna przy remuxie.
+W trakcie pracy skrypt trzyma pliki pośrednie (`.dts`, `.eac3`) w folderze `eac3_out\` obok filmu
+i usuwa je po udanym remuksie. Jeśli remux się nie uda, zostają, więc nie trzeba niczego konwertować od nowa.
+
+- `-KeepIntermediate` zachowuje pliki pośrednie.
+- `-NoRemux` kończy na konwersji i zostawia tylko `eac3_out\film.<index>.<język>.eac3` (oraz `.dts`)
+  do [ręcznego remuxu](#ręczny-remux). `<index>` to numer ścieżki, a `<język>` jej kod języka.
 
 ## Zaawansowane użycie (PowerShell)
 
@@ -76,8 +85,10 @@ Te same opcje działają też z `convert.cmd`, np. `convert.cmd "D:\Filmy\film.m
 | `-InputFile` | pyta o ścieżkę | jeden lub kilka plików z filmami (MKV, M2TS, MP4…); nazwę parametru można pominąć |
 | `-TrackIndex` | pierwsza ścieżka DTS | indeks ścieżki z `-ListTracks`; może to być też ścieżka w innym formacie (np. TrueHD, FLAC) |
 | `-Bitrate` | `1024k` | `640k` (jakość streamingowa), `1024k` (bardzo dobra), `1536k` (jak DD+ na Blu-ray) |
-| `-OutDir` | `eac3_out\` obok filmu | folder wyjściowy |
+| `-OutDir` | obok filmu | folder na nowy film (i pliki pośrednie) |
 | `-ListTracks` | | tylko wypisuje ścieżki audio |
+| `-NoRemux` | | tworzy tylko plik `.eac3` (i `.dts`), bez filmu |
+| `-KeepIntermediate` | | zachowuje pliki `.dts` i `.eac3` po remuksie |
 | `-SkipExtract` | | koduje bezpośrednio z filmu, bez zapisywania `.dts` |
 | `-Language` | `auto` | język komunikatów: `pl`, `en` albo `auto` |
 
@@ -95,8 +106,9 @@ Komunikaty w konsoli są dostępne po **polsku** i po **angielsku**. Język jest
 
 Nowy język dodasz, dopisując sekcję w [`Messages.ps1`](Messages.ps1). Brakujące teksty są brane z wersji angielskiej.
 
-## Remux
+## Ręczny remux
 
+Potrzebny tylko z `-NoRemux` albo gdy chcesz inny układ ścieżek.
 Przykład: E-AC3 jako pierwsza (domyślna) ścieżka audio, oryginalny DTS-HD MA jako druga.
 Obraz i wszystkie napisy zostają.
 
@@ -114,7 +126,7 @@ a w `--track-order` zapis `1:0` oznacza „drugi plik, ścieżka 0”.
 - `--language 0:eng` ustaw na język ścieżki (ten sam, co w nazwie pliku `.eac3`).
 - Ścieżki pominięte w `--track-order` (np. napisy) trafiają na koniec w oryginalnej kolejności.
 - Żeby usunąć oryginalny DTS (plik mniejszy o kilka GB), dodaj `-A` przed plikiem filmu i pomiń `--track-order`.
-- Jeśli skrypt ostrzegł o przesunięciu ścieżki, dodaj `--sync 0:<ms>` przed plikiem `.eac3`.
+- Jeśli skrypt zgłosił przesunięcie ścieżki, dodaj `--sync 0:<ms>` przed plikiem `.eac3`.
 - Wygodniej graficznie: **MKVToolNix GUI** (menu Start).
 
 ## Ograniczenia
@@ -122,7 +134,9 @@ a w `--track-order` zapis `1:0` oznacza „drugi plik, ścieżka 0”.
 - Enkoder E-AC3 w ffmpeg obsługuje maks. **5.1**. Źródło 7.1 jest miksowane do 5.1
   (tylne kanały wchodzą do bocznych z -3 dB, przód bez zmian).
 - E-AC3 obsługuje maks. 48 kHz, więc źródło 96 kHz jest resamplowane do 48 kHz.
-- Kodowanie jest stratne. Oryginalny `.dts` zostaje, więc możesz powtórzyć konwersję z innym bitrate.
+- Kodowanie jest stratne. Oryginalna ścieżka zostaje w nowym filmie (a oryginalny plik jest nietknięty),
+  więc możesz powtórzyć konwersję z innym bitrate.
+- Nowy film jest zawsze w formacie MKV, także dla źródeł MP4 czy M2TS.
 - Tylko Windows.
 
 ## Rozwiązywanie problemów
@@ -133,6 +147,7 @@ a w `--track-order` zapis `1:0` oznacza „drugi plik, ścieżka 0”.
 | `Nie znaleziono winget` | Zainstaluj [Instalator aplikacji](https://apps.microsoft.com/detail/9NBLGGH4NWNX) albo zainstaluj ręcznie [ffmpeg](https://www.gyan.dev/ffmpeg/builds/) (folder `bin` dodaj do PATH) i [MKVToolNix](https://mkvtoolnix.download/downloads.html#windows). |
 | PowerShell blokuje `.ps1` przy uruchamianiu bezpośrednio | `powershell -ExecutionPolicy Bypass -File .\Convert-DtsToEac3.ps1 -InputFile "..."` |
 | `Brak ścieżki DTS` | Plik nie ma ścieżki DTS. Sprawdź `-ListTracks` i wskaż ścieżkę przez `-TrackIndex`. |
+| `Tworzenie filmu nie powiodło się` | Plik `.eac3` zostaje w `eac3_out\`. Sprawdź komunikat mkvmerge powyżej albo zrób [ręczny remux](#ręczny-remux). |
 | `ffmpeg` nie działa w terminalu zaraz po instalacji | Otwórz nowy terminal (odświeżenie PATH). Sam skrypt znajduje ffmpeg również bez tego. |
 
 ## Dla deweloperów

@@ -5,11 +5,12 @@
 Converts a movie's **DTS / DTS-HD Master Audio** track to **E-AC3 (Dolby Digital Plus)**.
 
 Many TVs can't decode DTS, so a movie played from a USB drive, a hard disk or over DLNA has no sound.
-Virtually every modern TV supports E-AC3. This tool creates a new E-AC3 track that you then add
-to the movie (remux), without re-encoding the video.
+Virtually every modern TV supports E-AC3. This tool converts the audio to E-AC3 and saves a copy
+of the movie with the new track added, without re-encoding the video. The original file is not modified.
 
+- Creates a ready-to-play movie: E-AC3 as the default audio track, the original DTS-HD MA kept
+  as the second one, all subtitles included.
 - Decodes full DTS-HD MA (including the lossless layer), not just the DTS core.
-- Keeps the original track untouched, so nothing is lost.
 - Drag and drop, including several movies at once.
 - Installs missing tools (ffmpeg, MKVToolNix) automatically via `winget`.
 - Works on a clean Windows install: no PowerShell 7 and no execution policy changes needed.
@@ -20,7 +21,9 @@ to the movie (remux), without re-encoding the video.
 1. **Analysis:** `ffprobe` reads the audio tracks and picks the first DTS track.
 2. **Extraction:** `mkvextract` (for MKV) or `ffmpeg` (for other containers) saves the track unchanged to `.dts`.
 3. **Conversion:** `ffmpeg` decodes the DTS-HD MA and encodes it to E-AC3 5.1, 48 kHz.
-4. **Verification:** the script compares the output's duration with the source.
+4. **Remux:** `mkvmerge` creates `movie.eac3.mkv` with the new track placed right before the original one.
+   Any track delay is applied automatically.
+5. **Check and clean-up:** the script checks the tracks and duration of the new movie, then deletes the intermediate files.
 
 ## Requirements
 
@@ -40,20 +43,27 @@ to the movie (remux), without re-encoding the video.
 3. **Drag a movie file onto `convert.cmd`** (several at once work too).
    You can also double-click it and paste the path to the movie.
 
-Example: for a 2 h 53 min movie, extraction and conversion took about 2.5 minutes.
+Example: for a 2 h 53 min, 82 GB movie, the whole process took about 5 minutes.
 
 ### Output
 
-Files are written to an `eac3_out\` folder next to the movie:
+A new file **`movie.eac3.mkv`** appears next to the original movie (`movie.mkv`), with:
 
-| File | Contents |
-|---|---|
-| `movie.<index>.<lang>.dts` | the original track, unchanged |
-| `movie.<index>.<lang>.eac3` | the new E-AC3 5.1, 48 kHz track (1024 kb/s by default) |
+| # | Track | Default |
+|---|---|---|
+| | video | unchanged |
+| 1 | **E-AC3 5.1**, 48 kHz, 1024 kb/s (same language as the original track) | yes |
+| 2 | the original DTS-HD MA | no |
+| | other audio tracks and all subtitles | unchanged, original order |
 
-`<index>` is the track number in the movie and `<lang>` is its language code (e.g. `eng`, `pol`; `und` if not set).
+The original file is left as it is. Once you've checked the new movie on your TV, you can delete it.
 
-If the script prints a warning about a **track delay** (in ms), note the value: you'll need it for the remux.
+While working, the script keeps intermediate files (`.dts`, `.eac3`) in an `eac3_out\` folder next to the movie
+and deletes them after a successful remux. If the remux fails, they are kept so nothing has to be converted again.
+
+- `-KeepIntermediate` keeps the intermediate files.
+- `-NoRemux` stops after the conversion and leaves only `eac3_out\movie.<index>.<lang>.eac3` (and `.dts`),
+  for a [manual remux](#manual-remux). `<index>` is the track number and `<lang>` its language code.
 
 ## Advanced usage (PowerShell)
 
@@ -75,8 +85,10 @@ The same options also work with `convert.cmd`, e.g. `convert.cmd "D:\Movies\movi
 | `-InputFile` | asks for a path | one or more movie files (MKV, M2TS, MP4…); the parameter name can be omitted |
 | `-TrackIndex` | first DTS track | track index from `-ListTracks`; can also be a track in another format (e.g. TrueHD, FLAC) |
 | `-Bitrate` | `1024k` | `640k` (streaming quality), `1024k` (very good), `1536k` (like DD+ on Blu-ray) |
-| `-OutDir` | `eac3_out\` next to the movie | output folder |
+| `-OutDir` | next to the movie | folder for the new movie (and the intermediate files) |
 | `-ListTracks` | | only lists the audio tracks |
+| `-NoRemux` | | only creates the `.eac3` (and `.dts`) file, no movie |
+| `-KeepIntermediate` | | keeps the `.dts` and `.eac3` files after the remux |
 | `-SkipExtract` | | encodes straight from the movie without saving the `.dts` |
 | `-Language` | `auto` | console language: `en`, `pl` or `auto` |
 
@@ -94,8 +106,9 @@ Console messages are available in **English** and **Polish**. The language is ch
 
 To add a language, add a section to [`Messages.ps1`](Messages.ps1). Any missing text falls back to English.
 
-## Remux
+## Manual remux
 
+Only needed with `-NoRemux`, or if you want a different track layout.
 Example: E-AC3 as the first (default) audio track, the original DTS-HD MA as the second.
 The video and all subtitles are kept.
 
@@ -113,7 +126,7 @@ and in `--track-order`, `1:0` means "second file, track 0".
 - Set `--language 0:eng` to the track's language (the same code as in the `.eac3` file name).
 - Tracks not listed in `--track-order` (e.g. subtitles) go at the end in their original order.
 - To drop the original DTS (a file several GB smaller), add `-A` before the movie file and leave out `--track-order`.
-- If the script warned about a track delay, add `--sync 0:<ms>` before the `.eac3` file.
+- If the script reported a track delay, add `--sync 0:<ms>` before the `.eac3` file.
 - Prefer a GUI? Use **MKVToolNix GUI** (Start menu).
 
 ## Limitations
@@ -121,7 +134,9 @@ and in `--track-order`, `1:0` means "second file, track 0".
 - ffmpeg's E-AC3 encoder supports up to **5.1**. A 7.1 source is downmixed to 5.1
   (the back channels are mixed into the side channels at -3 dB; the front is unchanged).
 - E-AC3 supports up to 48 kHz, so a 96 kHz source is resampled to 48 kHz.
-- The encoding is lossy. The original `.dts` is kept, so you can redo the conversion at a different bitrate.
+- The encoding is lossy. The original track stays in the new movie (and the original file is untouched),
+  so you can redo the conversion at a different bitrate.
+- The new movie is always an MKV, also for MP4 or M2TS sources.
 - Windows only.
 
 ## Troubleshooting
@@ -132,6 +147,7 @@ and in `--track-order`, `1:0` means "second file, track 0".
 | `winget was not found` | Install [App Installer](https://apps.microsoft.com/detail/9NBLGGH4NWNX), or install [ffmpeg](https://www.gyan.dev/ffmpeg/builds/) (add its `bin` folder to PATH) and [MKVToolNix](https://mkvtoolnix.download/downloads.html#windows) manually. |
 | PowerShell blocks the `.ps1` when run directly | `powershell -ExecutionPolicy Bypass -File .\Convert-DtsToEac3.ps1 -InputFile "..."` |
 | `No DTS track found` | The file has no DTS track. Check `-ListTracks` and pick a track with `-TrackIndex`. |
+| `Creating the movie failed` | The `.eac3` file is kept in `eac3_out\`. Check the mkvmerge message above it, or do a [manual remux](#manual-remux). |
 | `ffmpeg` doesn't work in a terminal right after installation | Open a new terminal to refresh PATH. The script itself finds ffmpeg either way. |
 
 ## For developers
